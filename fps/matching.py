@@ -246,7 +246,11 @@ def run_match(store: TenantStore, proj: dict) -> dict:
         x["conditional"] = [i["description"] for i in x["open_issues"] if i["type"] in risky and i["severity"] == "blocking"]
     eligible = [x for x in rows if not x["ineligible"]]
     n = int(req.get("max_references") or 3)
-    eligible = [x for x in eligible if not x["conditional"]] + [x for x in eligible if x["conditional"]]
+    # Never suggest a contract the agent itself scored as not relevant; leave the slot for a person to fill.
+    # Pre-select only real matches (score of at least 2, i.e. at least one area rated "relevant"); weaker ones stay
+    # visible and selectable, but a person has to choose them.
+    eligible = [x for x in eligible if x["score"] >= 2 and x.get("relevance") != "Not Relevant"]
+    eligible = [x for x in eligible if not x["conditional"]]  # contact/consent problems: a person decides
     gaps = submitted.get("coverage_gaps")
     gaps = [gaps] if isinstance(gaps, str) and gaps.strip() else gaps if isinstance(gaps, list) else []
     proj["ranking"] = {"rows": rows, "coverage_gaps": [str(g) for g in gaps], "trace": trace,

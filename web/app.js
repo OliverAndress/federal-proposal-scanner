@@ -18,6 +18,7 @@ const LABEL = {
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const md = (d) => { const m = /^(\d{4})-(\d{2})/.exec(d || ""); return m && MON[+m[2] - 1] ? `${MON[+m[2] - 1]} ${m[1]}` : esc(d || "?"); };
 const period = (a, b) => `${md(a)} – ${md(b)}`;
+const fmtDay = (t) => t ? new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
 const HEALTH = { ready: "Proposal-ready", check: "Usable, with notes", needs_attention: "Needs attention", not_scanned: "Not scanned" };
 
 async function api(path, opts = {}) {
@@ -263,7 +264,7 @@ function viewMatch() {
       <td>${row.rank}</td>
       <td class="title-cell"><strong>${esc(row.title)}</strong><span>${esc(row.customer_agency || "")} · ${period(row.pop_start, row.pop_end)}${row.role === "subcontractor" ? " · as subcontractor" : ""}</span>
         ${inel ? `<span style="color:var(--stop)">${row.ineligible.map((e) => esc(LABEL[e.type])).join(", ")}</span>` : ""}
-        ${blocking.length ? `<span style="color:#7A5D00">${blocking.map((i) => esc(LABEL[i.type] || i.type)).join(", ")}</span>` : ""}
+        ${blocking.length ? `<span style="color:#7A5D00">${[...new Set(blocking.map((i) => LABEL[i.type] || i.type))].map(esc).join(", ")}</span>` : ""}
         ${row.same_agency_as_rfp ? `<span style="color:#7A5D00">Same agency as this RFP</span>` : ""}</td>
       <td><div class="dots">${areas.map((a) => { const v = row.area_scores?.[a.id] || 0;
         return `<span class="dot" title="${esc(a.label)}: ${v}/3">${esc(a.id)}<i>${[1, 2, 3].map((k) => `<s class="${k <= v ? "on" : ""}"></s>`).join("")}</i></span>`; }).join("")}</div></td>
@@ -289,6 +290,7 @@ function claimClass(c) {
   if (open.length) return "flagged";
   const done = c.numbers.every((n) => n.confirmed);
   if (c.attested) return "attested";
+  if (c.carried) return "cited carried";
   return "cited" + (done ? " done" : "");
 }
 
@@ -318,7 +320,8 @@ function renderDoc(d, refNo) {
   }).join("");
   const final = html.replace(/\u0001(\d+)\u0002/g, (_, i) => {
     const c = d.claims[+i];
-    return `<span class="claim ${claimClass(c)}${S.selectedClaim === c.id ? " focus" : ""}" data-claim="${c.id}" tabindex="0">`;
+    const tip = c.carried ? ` title="Confirmed by ${esc(c.carried.by)} on ${esc(fmtDay(c.carried.at))} for ${esc(c.carried.rfp)}; source unchanged"` : "";
+    return `<span class="claim ${claimClass(c)}${S.selectedClaim === c.id ? " focus" : ""}" data-claim="${c.id}" tabindex="0"${tip}>`;
   }).replace(/\u0003/g, "</span>");
   return `<article class="doc"><div class="refno">Reference ${refNo}</div>${final}
     <p class="small" style="font-family:var(--sans);color:var(--ink-3);margin-top:18px">Sources: ${Object.entries(docNums).map(([doc, n]) =>
@@ -433,6 +436,25 @@ function viewReview() {
     <p>${g.numbers_pending.length} number(s) aren't in their source and haven't been attested. Open the statement on the Draft page, then edit or remove it.</p></div>`;
   if (!q.length) return html + `<div class="focus-card"><div class="kind"><span class="pill ready">Done</span></div><p>Every key number is confirmed and every flag is resolved.</p>
     <button class="btn" data-act="gosubmit">Go to submit</button></div>`;
+  const carriedClaims = Object.values(P.drafts).flatMap((d) => d.claims).filter((c) => c.carried && !c.removed);
+  const carriedFlags = Object.values(P.drafts).flatMap((d) => d.contract_flags).filter((f) => f.resolved && f.resolved.carried);
+  const carriedContacts = Object.values(P.drafts).flatMap((d) => d.claims).filter((c) => c.attested && c.attested.carried);
+  const nCarried = carriedClaims.length + carriedFlags.length + carriedContacts.length;
+  if (nCarried) {
+    const rfps = [...new Set([...carriedClaims.map((c) => c.carried.rfp), ...carriedFlags.map((f) => f.resolved.rfp), ...carriedContacts.map((c) => c.attested.rfp)])].join(", ");
+    html += `<div class="note carried-note"><strong>${nCarried} item${nCarried === 1 ? "" : "s"} carried over from ${esc(rfps)}</strong>, so this review is
+      ${nCarried} item${nCarried === 1 ? "" : "s"} shorter. Same figures, in the same wording, from the same unchanged source files, already confirmed by a person.
+      Anything new or changed is checked fresh. <button class="linkish" data-showcarried>${S.showCarried ? "Hide" : "Show"} them</button></div>`;
+    if (S.showCarried) html += `<table class="grid" style="margin-bottom:12px"><thead><tr><th>Ref</th><th>Carried over</th><th>Confirmed by</th><th></th></tr></thead><tbody>
+      ${carriedClaims.map((c) => `<tr><td>R${refNo(c.contract_id)}</td><td style="font-family:var(--serif)">${markNumbers(c.text, c.numbers.map((n) => n.raw))}</td>
+        <td class="small">${esc(c.carried.by)}, ${esc(fmtDay(c.carried.at))}, for ${esc(c.carried.rfp)}</td>
+        <td><button class="btn secondary" data-recheck="${esc(c.id)}" style="padding:4px 10px">Check again</button></td></tr>`).join("")}
+      ${carriedFlags.map((f) => `<tr><td>R${refNo(f.id.split(":")[0])}</td><td>${esc(LABEL[f.type] || f.type)}: ${esc(f.resolved.note)}</td>
+        <td class="small">${esc(f.resolved.by)}, ${esc(fmtDay(f.resolved.at))}, for ${esc(f.resolved.rfp)}</td><td></td></tr>`).join("")}
+      ${carriedContacts.map((c) => `<tr><td>R${refNo(c.contract_id)}</td><td>Point of contact: ${esc(c.text)}</td>
+        <td class="small">${esc(c.attested.by)}, ${esc(fmtDay(c.attested.at))}, for ${esc(c.attested.rfp)}</td><td></td></tr>`).join("")}
+      </tbody></table>`;
+  }
   const nChecks = q.filter((x) => x.kind === "numbers").length;
   html += `<div class="row" style="margin:14px 0 0"><span class="small muted">Number and rating checks:</span>
     <button class="btn ${S.tableView ? "secondary" : ""}" data-view-mode="one" style="padding:5px 12px">One at a time</button>
@@ -481,7 +503,7 @@ function focusCard(it) {
       ${contextBefore(c)}<blockquote>${markNumbers(c.text, it.raws)}</blockquote>
       <p class="small">Does the source on the right say ${n === 1 ? "this" : "each of these"}? Read the wording too: this checks the figures and ratings, not the sentence around them. ${multi ? `This statement cites ${c.citations.length} passages; use the tabs above the source.` : ""}</p>
       <div class="dwell" id="dwell" style="--dwell:${dwellFor(n) / 1000}s"><span></span></div>
-      <div class="row"><button class="btn" id="confirm-num" data-confirm="${esc(c.id)}" data-n="${n}" disabled>${n === 1 ? `Confirm ${esc(it.raws[0])}` : `Confirm all ${n}`}</button>
+      <div class="row"><button class="btn" id="confirm-num" data-confirm="${esc(c.id)}" data-n="${n}" disabled>${n === 1 ? `Confirm ${esc(it.raws[0])}` : `Confirm this statement (${n} figures)`}</button>
       <button class="btn secondary" data-editclaim="${c.id}">Something doesn't match — edit</button>
       <button class="btn secondary" data-skip>Skip for now</button></div>
       ${S.editing === c.id ? editBox(c, -1) : ""}</div>`;
@@ -721,6 +743,11 @@ function bind() {
   }));
   main.querySelectorAll("[data-acklen]").forEach((b) => b.onclick = () => run("len", async () => {
     await reviewPost({ kind: "ack_length", contract_id: b.dataset.acklen, note: $("#len-note").value });
+  }));
+  main.querySelector("[data-showcarried]")?.addEventListener("click", () => { S.showCarried = !S.showCarried; render(); });
+  main.querySelectorAll("[data-recheck]").forEach((b) => b.onclick = () => run("recheck", async () => {
+    await reviewPost({ kind: "recheck_carried", claim_id: b.dataset.recheck });
+    toast("Sent back for a fresh check. It's in the queue now.");
   }));
   main.querySelectorAll("[data-view-mode]").forEach((b) => b.onclick = () => { S.tableView = b.dataset.viewMode === "table"; render(); });
   if (S.view === "review" && S.tableView) {

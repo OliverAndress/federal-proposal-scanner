@@ -26,11 +26,11 @@ def quote_in_doc(quote: str, doc_text: str) -> bool:
 
 
 _NUM = re.compile(
-    r"(?<![A-Za-z0-9\-/_.])(?P<cur>\$)?\s?(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?<![A-Za-z0-9\-/_.:])(?P<cur>\$)?\s?(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"(?:\s?(?P<unit>%|percent\b|million\b|billion\b|thousand\b|M\b|B\b|K\b))?"
-    # Not glued to letters/digits (ids, "24x7"), not the start of a date or phone number ("2026-06-30",
-    # "12/9/2026"). A dash or slash followed by a word is fine: "15-minute", "$4.2M/year".
-    r"(?![A-Za-z0-9_]|\.\d|[\-/]\d)",
+    # Not glued to letters/digits (ids, "24x7"), not the start of a date, phone number or time of day
+    # ("2026-06-30", "12/9/2026", "10:00 PM"). A dash or slash followed by a word is fine: "15-minute", "$4.2M/year".
+    r"(?![A-Za-z0-9_]|\.\d|[\-/:]\d)",
 )
 # "4.6/5" and "10-15%": split so both halves are read as numbers instead of being skipped as codes.
 _RATIO = re.compile(r"(?<=\d\.\d)/(?=\d)|(?<=\d)/(?=\d+\.\d)")

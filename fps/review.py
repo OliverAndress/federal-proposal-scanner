@@ -16,6 +16,7 @@ import statistics
 import time
 
 from . import config, projects
+from . import memory
 from .drafting import recheck_claim
 
 NO_OVERRIDE = {"needs_input", "conflict"}       # must be edited or removed
@@ -53,6 +54,7 @@ def confirm_number(proj: dict, claim_id: str, raw: str, dwell_ms: int, who: str)
     if dwell_ms < config.MIN_DWELL_MS:
         raise ReviewError(f"Look at the highlighted source before confirming (at least {config.MIN_DWELL_MS/1000:.1f}s).")
     n["confirmed"] = {"by": who, "at": _now(), "dwell_ms": int(dwell_ms)}
+    memory.record_figures(proj, c, [raw], who)
     proj["review_log"].append({"t": _now(), "who": who, "action": "confirm_number", "claim_id": claim_id,
                                "number": raw, "dwell_ms": int(dwell_ms)})
 
@@ -73,6 +75,7 @@ def confirm_statement(proj: dict, claim_id: str, dwell_ms: int, who: str) -> Non
         raise ReviewError(f"Compare each highlighted number with the source first (at least {need/1000:.1f}s).")
     for n in pending:
         n["confirmed"] = {"by": who, "at": _now(), "dwell_ms": int(dwell_ms), "with": len(pending)}
+    memory.record_figures(proj, c, [n["raw"] for n in pending], who)
     proj["review_log"].append({"t": _now(), "who": who, "action": "confirm_number", "claim_id": claim_id,
                                "numbers": [n["raw"] for n in pending], "dwell_ms": int(dwell_ms)})
 
@@ -124,6 +127,10 @@ def edit_claim(proj: dict, claim_id: str, new_text: str, note: str, who: str) ->
     if c.get("structure"):  # a heading or label rewritten into a statement is checked like any other
         c["structure"], c["status"] = False, "open"
     c["flags"] = [f for f in c["flags"] if f.get("resolved")]  # old open flags are re-derived below
+    if c.pop("carried", None):  # a carried confirmation was for the old wording: the new text is checked fresh
+        for n in c["numbers"]:
+            if (n.get("confirmed") or {}).get("carried"):
+                n["confirmed"] = None
     recheck_claim(c)
     for fl in c["flags"]:
         if fl.get("resolved"):
@@ -154,6 +161,19 @@ def remove_claim(proj: dict, claim_id: str, who: str, note: str = "") -> None:
                                "note": (note or "").strip(), "before": c["text"]})
 
 
+def recheck_carried(proj: dict, claim_id: str, who: str) -> None:
+    """Send a carried-over statement back for a fresh human check (and forget the old confirmation)."""
+    c = _claim(proj, claim_id)
+    if not c.get("carried"):
+        raise ReviewError("This statement wasn't carried over.")
+    memory.forget_figures(proj, c)
+    for n in c["numbers"]:
+        if (n.get("confirmed") or {}).get("carried"):
+            n["confirmed"] = None
+    c.pop("carried", None)
+    proj["review_log"].append({"t": _now(), "who": who, "action": "recheck_carried", "claim_id": claim_id})
+
+
 def resolve_contract_flag(proj: dict, flag_id: str, action: str, who: str, note: str = "") -> None:
     cid = flag_id.split(":")[0]
     d = proj["drafts"].get(cid)
@@ -167,6 +187,8 @@ def resolve_contract_flag(proj: dict, flag_id: str, action: str, who: str, note:
         if f["severity"] == "blocking" and len(note) < MIN_NOTE:
             raise ReviewError(f"Say what was done about it (at least {MIN_NOTE} characters).")
         f["resolved"] = {"action": "acknowledged", "by": who, "at": _now(), "note": note}
+        if note:
+            memory.record_issue_decision(proj, cid, f, note, who)
     elif action == "wait":
         if len(note) < MIN_NOTE:
             raise ReviewError("Say who you're waiting on and for what (at least 10 characters).")
@@ -192,29 +214,44 @@ def final_text(d: dict) -> str:
     return "".join(c["text"] for c in d["claims"] if not c["removed"])
 
 
+def _rfp_wants_email(req: dict) -> bool:
+    return any(re.search(r"e-?mail", f or "", re.I) for f in (req.get("required_fields") or []))
+
+
+def _rfp_page_limit(req: dict) -> bool:
+    """True if the RFP limits the length of each reference. 'No limit' / 'not specified' means no length check."""
+    lim = (req.get("page_limit_per_reference") or "").strip().lower()
+    return bool(lim) and not re.search(r"\bno\b|none|not (?:specified|stated|limited)|n/?a|unlimited|excluded", lim)
+
+
 def required_checks(proj: dict, d: dict) -> list[dict]:
     """RFP-required content (Section L) that must be present before export, per reference."""
     out = []
+    req = proj.get("requirements") or {}
     text = final_text(d)
-    if not (EMAIL.search(text) and PHONE.search(text)):
+    want_email = _rfp_wants_email(req) or not req
+    if not PHONE.search(text) or (want_email and not EMAIL.search(text)):
         out.append({"contract_id": d["contract_id"], "type": "required_poc",
-                    "text": "The RFP requires a current point of contact (name, title, email, phone) for every reference."})
-    words = len(re.findall(r"[A-Za-z0-9$%][\w$%.,/-]*", re.sub(r"[#*|]", " ", text)))
-    limit = proj.get("words_per_reference") or WORDS_PER_PAGE
-    if words > limit and not d.get("length_ack"):
-        out.append({"contract_id": d["contract_id"], "type": "too_long", "words": words, "limit": limit,
-                    "text": f"About {words} words; one page holds roughly {limit}. Pages over the limit aren't evaluated."})
+                    "text": "The RFP requires a current point of contact for every reference (name, title, "
+                            + ("email, " if want_email else "") + "phone)."})
+    if _rfp_page_limit(req) or not req:
+        words = len(re.findall(r"[A-Za-z0-9$%][\w$%.,/-]*", re.sub(r"[#*|]", " ", text)))
+        limit = proj.get("words_per_reference") or WORDS_PER_PAGE
+        if words > limit and not d.get("length_ack"):
+            out.append({"contract_id": d["contract_id"], "type": "too_long", "words": words, "limit": limit,
+                        "text": f"About {words} words; one page holds roughly {limit}. Pages over the limit aren't evaluated."})
     return out
 
 
-def set_contact(proj: dict, cid: str, contact: str, note: str, who: str) -> None:
+def set_contact(proj: dict, cid: str, contact: str, note: str, who: str, _remember: bool = True) -> None:
     """Insert a human-supplied point of contact. Replaces any open contact placeholder in that reference."""
     d = proj["drafts"].get(cid)
     if not d:
         raise ReviewError("unknown reference")
     contact, note = (contact or "").strip(), (note or "").strip()
-    if not (EMAIL.search(contact) and PHONE.search(contact)):
-        raise ReviewError("Include the contact's name, title, email and phone.")
+    want_email = _rfp_wants_email(proj.get("requirements") or {}) or not proj.get("requirements")
+    if not PHONE.search(contact) or (want_email and not EMAIL.search(contact)):
+        raise ReviewError("Include the contact's name, title, " + ("email " if want_email else "") + "and phone.")
     if len(note) < MIN_NOTE:
         raise ReviewError("Say how you confirmed this contact (who, when).")
     claims = d["claims"]
@@ -239,6 +276,8 @@ def set_contact(proj: dict, cid: str, contact: str, note: str, who: str) -> None
         if f["type"] == "stale_reference" and not f.get("resolved"):
             f["resolved"] = {"action": "contact_replaced", "by": who, "at": _now(), "note": note}
     proj["review_log"].append({"t": _now(), "who": who, "action": "set_contact", "contract_id": cid, "note": note})
+    if _remember:
+        memory.record_contact(proj, cid, contact, note, who)
 
 
 def ack_length(proj: dict, cid: str, note: str, who: str) -> None:

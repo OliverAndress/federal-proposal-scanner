@@ -139,6 +139,50 @@ def main():
             leaked = [h for h in hits if t.get("phrase", "") in h["text"]]
             add(t, not leaked, f"Meridian search for Northwind phrase returned {len(leaked)} leaked passages")
 
+    # ---- Second volume: does earlier human review carry over? (real House RFP, same company) ----
+    from fps import memory, review
+    second = None
+    rfp2 = "HOUSE-OAM25035S"
+    if (ROOT / "data" / "rfps" / f"{rfp2}.md").exists():
+        print("5/5 Second volume on a real RFP (House H-TAP), with review memory…")
+        # Volume 1's reviewer confirms every supported statement in the drafts above (simulated, logged as 'evaluator').
+        v1 = {"id": proj["id"], "tenant_id": "meridian", "rfp_id": rfp_id, "requirements": req, "drafts": drafts,
+              "draft_order": list(drafts), "review_log": [], "activity": []}
+        for d in drafts.values():
+            for cl in d["claims"]:
+                if not cl["structure"] and cl["numbers"] and all(n["supported"] for n in cl["numbers"]) and not cl["flags"]:
+                    review.confirm_statement(v1, cl["id"], 5000, "evaluator")
+        p2 = projects.create("meridian", rfp2, read_rfp(rfp2))
+        p2["requirements"] = intake.extract_requirements(p2["rfp_text"], p2["id"])
+        p2["requirements"]["confirmed_by_human"] = {"by": "evaluator", "at": time.time()}
+        p2 = matching.run_match(store, p2)
+        r2 = p2["requirements"]
+        recs2 = {r["contract_id"]: r for r in records.cached_records(store)}
+        d2 = {}
+        for cid in p2["selection"]:
+            d2[cid] = drafting.draft_contract(store, p2, cid, recs2[cid])
+        p2["drafts"], p2["draft_order"] = d2, list(d2)
+        before = review.gate(p2)
+        checks_before = len({n["claim_id"] for n in before["numbers_pending"]})
+        carried = {"checks": 0, "figures": 0, "issues": 0, "contacts": 0}
+        for d in d2.values():
+            for k, v in memory.apply(store, p2, d).items():
+                carried[k] += v
+        after = review.gate(p2)
+        def _items(g):
+            return len({n["claim_id"] for n in g["numbers_pending"]}) + len(g["flags_open"]) + len(g["contract_flags_open"]) + len(g["required_open"])
+        overlap = [cid for cid in d2 if cid in drafts]
+        per = {}
+        for cid in overlap:
+            stmts = [cl for cl in d2[cid]["claims"] if not cl["structure"] and cl["numbers"]]
+            per[cid] = {"statement_checks": len(stmts), "carried": sum(1 for cl in stmts if cl.get("carried"))}
+        second = {"rfp": rfp2, "requirements": {k: r2.get(k) for k in ("max_references", "recency_years", "recency_cutoff", "size_rule",
+                                                                         "page_limit_per_reference", "required_fields")},
+                  "scope_areas": [a["label"] for a in r2["scope_areas"]],
+                  "quotes_verified": all(q["verified"] for q in r2["quote_checks"]) and all(a.get("verified") for a in r2["scope_areas"]),
+                  "selection": p2["selection"], "review_items_without_memory": _items(before), "review_items_with_memory": _items(after),
+                  "statement_checks_without_memory": checks_before, "carried": carried, "overlap_contracts": per}
+
     # Draft quality metrics
     all_claims = [c for cid in drafts for c in claims(cid)]
     cited = [c for c in all_claims if c["citations"]]
@@ -166,6 +210,7 @@ def main():
 
     out_dir = ROOT / "docs" / "eval"
     out_dir.mkdir(parents=True, exist_ok=True)
+    metrics["second_volume"] = second
     (out_dir / "eval_results.json").write_text(json.dumps({"tag": args.tag, "metrics": metrics, "traps": results,
                                                            "ranking": [{k: r[k] for k in ("rank", "contract_id", "score", "relevance", "reason")}
                                                                        for r in proj["ranking"]["rows"]],
@@ -190,6 +235,18 @@ def main():
               "", "| Step | Calls | Input tokens | Output tokens | Cost |", "|---|---|---|---|---|"]
     for k, v in usage["by_task"].items():
         lines.append(f"| {k} | {v['calls']} | {v['input_tokens']:,} | {v['output_tokens']:,} | ${v['cost_usd']:.3f} |")
+    if second:
+        lines += ["", "## Second volume on a real RFP (review memory)", "",
+                  f"RFP: **{second['rfp']}** (U.S. House of Representatives, H-TAP; real public solicitation)", "",
+                  f"- Rules read from the real text: up to {second['requirements']['max_references']} references, "
+                  f"{second['requirements']['recency_years']}-year recency (cutoff {second['requirements']['recency_cutoff']}), "
+                  f"size rule: {second['requirements']['size_rule']}; every quote verified against the RFP: {second['quotes_verified']}",
+                  f"- Scope areas derived from its statement of work: {', '.join(second['scope_areas'])}",
+                  f"- Default picks: {', '.join(second['selection']) or 'none'}",
+                  f"- **Review items: {second['review_items_without_memory']} without memory → {second['review_items_with_memory']} with memory** "
+                  f"({second['carried']['checks']} statement checks, {second['carried']['figures']} figures carried from volume 1)",
+                  "- Per contract reviewed in both volumes: " + ("; ".join(f"{k}: {v['carried']} of {v['statement_checks']} statement checks carried"
+                                                                       for k, v in second["overlap_contracts"].items()) or "none")]
     lines += ["", "## Ranking", "", "| # | Contract | Score | Relevance | Reason |", "|---|---|---|---|---|"]
     for r in proj["ranking"]["rows"]:
         lines.append(f"| {r['rank']} | {r['contract_id']} | {r['score']} | {r['relevance']} | {(r['reason'] or '').replace('|', '/')} |")

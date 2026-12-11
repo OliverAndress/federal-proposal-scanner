@@ -248,6 +248,8 @@ def review_action(pid: str, body: dict = Body(...), x_tenant: str | None = Heade
             raise
     elif kind == "remove_claim":
         review.remove_claim(proj, body["claim_id"], who, body.get("note", ""))
+    elif kind == "recheck_carried":
+        review.recheck_carried(proj, body["claim_id"], who)
     elif kind == "set_contact":
         review.set_contact(proj, body["contract_id"], body.get("contact", ""), body.get("note", ""), who)
     elif kind == "ack_length":

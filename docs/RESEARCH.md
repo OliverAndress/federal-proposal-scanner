@@ -182,3 +182,24 @@ Products
 - Check whether Part 42 appears in a proposed-rule batch and whether the November 17, 2026 integrity-record move happened.
 - Interview 2-3 proposal managers for effort and timeline estimates.
 - Request GovDash and GovTribe demos to test CPARS import and relevance scoring.
+
+
+## Addendum: real solicitation used in the prototype
+
+**U.S. House of Representatives, OAM25035S, House Technology Alliance Program (H-TAP)**, Amendment 0004 (10/30/2025; offers
+due November 28, 2025). Tier 1–3 end-user technology support for about 16,000 House staff and about 950 district offices.
+
+Section L (Tab 6) asks for three current or recent (within three years) customer references of similar scope and size,
+preferably public sector. Each reference lists:
+- agency name and address;
+- client contact's name, title and phone;
+- number of clients served;
+- description of deliverables;
+- annual dollar value;
+- performance periods;
+- contract type.
+
+Section M lists past performance as one of five phase-1 factors on a best-value basis.
+
+A verbatim excerpt is in `data/rfps/HOUSE-OAM25035S.md`. Source:
+https://www.house.gov/sites/default/files/2025-10/OAM25035S%200004%20-%20House%20Technology%20Alliance%20Program%20%28H-TAP%29.pdf

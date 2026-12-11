@@ -135,6 +135,7 @@ def _continuation(doc_text: str, end) -> str:
 
 
 _LABEL = re.compile(r"^(\s*(?:[-*]\s+)?\*\*[^*\n]{1,60}?:\*\*\s*)(\S.*)$", re.S)
+_TRAILING_LABEL = re.compile(r"^(.*[^\s*])(\s+\*\*[^*\n]{1,60}?:\*\*\s*)$", re.S)
 
 
 def _split_uncited(text: str) -> list[str]:
@@ -147,8 +148,11 @@ def _split_uncited(text: str) -> list[str]:
         m = _LABEL.match(part) if not part.startswith("\n") else None
         if m:
             out += [m.group(1), m.group(2)]
-        else:
-            out.append(part)
+            continue
+        # "[NEEDS INPUT: address] **Contract type:** ": the next field's label trails the content. Peel it off,
+        # or removing the placeholder would take the label with it ("...Kansas City, MOHybrid, ...").
+        t = _TRAILING_LABEL.match(part) if not part.startswith("\n") else None
+        out += [t.group(1), t.group(2)] if t and _PLACEHOLDER.search(t.group(1)) else [part]
     return out
 
 
@@ -404,6 +408,16 @@ def run_drafts(store: TenantStore, proj: dict) -> dict:
     proj["drafts"] = {d["contract_id"]: d for d in drafts}
     proj["draft_order"] = sel
     proj["stage"] = "draft"
+    # Carry earlier human decisions forward where the figure and its source document are unchanged.
+    from . import memory
+    carried = {"checks": 0, "figures": 0, "issues": 0, "contacts": 0}
+    for d in drafts:
+        for k, v in memory.apply(store, proj, d).items():
+            carried[k] += v
+    proj["carried_over"] = carried
+    if any(carried.values()):
+        projects.log(proj, "agent", f"Reused earlier reviews: {carried['checks']} statement checks, {carried['issues']} record "
+                                    f"decisions and {carried['contacts']} contacts (same facts, unchanged sources).")
     n_claims = sum(1 for d in drafts for c in d["claims"] if not c["structure"])
     n_flags = sum(1 for d in drafts for c in d["claims"] for f in c["flags"]) + sum(len(d["contract_flags"]) for d in drafts)
     projects.log(proj, "agent", f"Drafted {len(drafts)} references: {n_claims} statements, {n_flags} items need a decision.")

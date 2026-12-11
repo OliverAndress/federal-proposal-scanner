@@ -53,10 +53,46 @@ The final version (after user testing) also caught 11/11. In that version:
 - At $299/month for up to 2 RFPs, model cost is under 0.5% of revenue. The ROI case rests on the 18 → 4 hours saved per volume, not on model cost.
 - Prices used: $2 / $10 per million input/output tokens, from Anthropic's pricing page.
 
+## 2b. Long-term value: it gets faster with use (guest professor's question)
+
+The library check gives value on day one, before any RFP. After that, every human decision is remembered for that
+company:
+- a confirmed figure, tied to the exact source document and a fingerprint of its contents;
+- a contact a reviewer supplied;
+- a written decision on a record issue.
+
+A later volume reuses a confirmation **only if the same figure, in the same wording, comes from the same unchanged source**.
+An independent check found that matching on the figure alone could carry a swapped CPARS rating, so the surrounding
+words must match too. If the file
+changed, the figure is checked fresh. Each carried item shows who confirmed it, when and for which RFP, and the reviewer
+can send it back with one click. Carried contacts expire after 90 days.
+
+**Measured on a real RFP:** after reviewing the FBA-27 volume, Meridian started a second volume for the U.S. House's
+H-TAP solicitation. The agent pre-selected only c01, its one strong match for the House's scope. c09 waits for the
+partner's consent, and weaker matches are left for a person to add. Review dropped from **14 to 10 items** (29% fewer),
+because **4 of c01's 12 statement checks** carried over. A figure carries only if a person confirmed it in the same
+wording (the label and words around it), from the same unchanged file. The saving grows as more of the library has been reviewed. In the best case (same
+contracts, same facts), a second volume went from 24 items to 1.
+
+## 2c. Real government language (professor's "example calls")
+
+The second RFP is a **verbatim excerpt of a real public solicitation**: U.S. House of Representatives, OAM25035S,
+House Technology Alliance Program (H-TAP), Amendment 0004 (`data/rfps/HOUSE-OAM25035S.md`). Its rules differ from our
+fictional RFP:
+- three references within **three** years;
+- no dollar threshold ("similar scope and size");
+- required fields including number of clients served and annual dollar value;
+- no page limit on references.
+
+The agent extracted every rule correctly, with each quote verified against the House text. Because the RFP doesn't letter
+its scope areas, the agent derived five from the statement of work (Tier 1 service desk, Tier 2/3 support, surge
+scalability, nationwide support, end-user services). The export gate followed the House's own rules: it required a
+phone number but not an email, and applied no page limit.
+
 ## 3. Prototype details (deliverables)
 
 - **Repo:** see README.md. Setup takes about 5 minutes.
-- **Demo:** `docs/demo/demo.mp4` (captioned walkthrough). Re-record any time with `scripts/record_demo.py`.
+- **Demo:** `docs/demo/demo-80s.mp4` (about 75 seconds, captioned; the real House RFP as Meridian's second volume). `docs/demo/demo.mp4` is the full walkthrough.
 - **Screens:**
   - Contract library (between bids)
   - 1 Intake
@@ -74,6 +110,10 @@ The final version (after user testing) also caught 11/11. In that version:
 4. **Two synthesized user tests** found the export unsafe to submit. It contained internal notes, a "To be provided" contact passed the gate, and pages ran over the limit. They also found a quote that dropped a CPARS corrective action, and a risky default pick.
 5. **Fixed all severity-3 findings** (see `docs/user-testing/SUMMARY.md`) and added a table view that both participants asked for. Then we tightened drafting. Result: 12.5 items per reference, with stronger checks than before.
 6. **Independent verification:** a separate agent re-ran the scenarios against the fixes before the demo was recorded.
+7. **Answered the remaining feedback:**
+   - *Gets better with use (guest professor):* added review memory, which carries over earlier human confirmations only when the source is unchanged.
+   - *Example calls (professor):* added a real House solicitation as a second RFP.
+   - Re-verified with a separate agent, then re-recorded the demo as an 80-second cut.
 
 ## 5. Consequence scanning → interaction design (where each risk is handled)
 

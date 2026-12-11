@@ -55,7 +55,10 @@ SYSTEM = """[TASK:intake]
 You read federal solicitations for a proposal team. Extract ONLY the rules for the past performance
 volume (usually Section L instructions and Section M evaluation factors) by calling save_requirements.
 Every quote must be copied verbatim from the RFP. Do not infer rules that are not written. If the RFP
-defines scope areas for relevance, use its own lettering and wording."""
+defines scope areas for relevance, use its own lettering and wording. If it only asks for work "of a similar
+scope" without defining areas, derive 3-5 scope areas from the statement of work (Section C), letter them
+(a), (b), ..., start each description with "From the statement of work:", and quote the SOW sentence each
+one comes from. Never invent requirements that aren't in the document."""
 
 
 def _sanitize(req: dict) -> dict:

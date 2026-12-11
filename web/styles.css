@@ -186,7 +186,7 @@ table.grid { width: 100%; border-collapse: collapse; background: var(--white); b
 .focus-card { background: var(--white); border: 1px solid var(--line); border-radius: var(--r); padding: 22px 24px; margin: 18px 0; }
 .focus-card .kind { font-size: 13px; font-weight: 700; color: var(--ink-2); display: flex; gap: 8px; align-items: center; }
 .focus-card blockquote { font-family: var(--serif); font-size: 17px; margin: 12px 0 16px; padding: 0; line-height: 1.6; }
-.numchip { font-family: var(--sans); font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--marker); }
+.numchip { font-family: var(--sans); font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--marker); white-space: nowrap; }
 .dwell { height: 4px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 6px 0 12px; max-width: 320px; }
 .dwell span { display: block; height: 100%; width: 0; background: var(--royal); }
 .dwell.run span { width: 100%; transition: width var(--dwell, 1.2s) linear; }
@@ -263,3 +263,6 @@ dialog pre { white-space: pre-wrap; font-family: var(--serif); background: var(-
 .grid.checks .srcq { font-family: var(--serif); font-size: 13.5px; color: var(--ink-2); margin: 2px 0 8px; line-height: 1.5; }
 .grid.checks .srcq b.numhit { background: #FFC83D; box-shadow: 0 0 0 2px #FFC83D; border-radius: 2px; color: var(--ink); }
 .grid.checks mark { background: transparent; }
+
+.claim.carried { text-decoration-color: #9BCBAE; text-decoration-style: dotted; }
+.note.carried-note { background: var(--ok-2); }

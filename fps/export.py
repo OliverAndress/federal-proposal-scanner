@@ -44,7 +44,7 @@ def source_log(proj: dict) -> list[dict]:
                 continue
             srcs = " || ".join(f"{x['doc_id']}: \"{x['cited_text'].strip()[:300]}\"" for x in c["citations"])
             nums = "; ".join(
-                f"{n['raw']} ✓ {n['confirmed']['by']} {_ts(n['confirmed']['at'])}" if n.get("confirmed") else f"{n['raw']} (unconfirmed)"
+                (f"{n['raw']} ✓ {n['confirmed']['by']} {_ts(n['confirmed']['at'])}" + (f" (carried from {n['confirmed'].get('rfp')}, source unchanged)" if n['confirmed'].get('carried') else "")) if n.get("confirmed") else f"{n['raw']} (unconfirmed)"
                 for n in c["numbers"])
             decisions = [f.get("resolved") for f in c["flags"] if f.get("resolved")]
             rows.append({"contract_id": cid, "statement": c["text"].strip(), "sources": srcs or "(none)",

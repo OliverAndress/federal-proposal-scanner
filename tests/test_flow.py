@@ -245,3 +245,161 @@ def test_cut_statement_brings_a_long_reference_under_the_page_limit():
         assert False, "headings can't be cut"
     except review.ReviewError:
         pass
+
+
+def test_review_memory_carries_only_unchanged_sources(tmp_path, monkeypatch):
+    """A confirmed figure carries to the next volume only if its source document is unchanged."""
+    import copy
+    import shutil as _sh
+    from fps import config, memory, review
+    from fps.store import TenantStore
+    # Work on a private copy of the data so we can change a document.
+    data = tmp_path / "data"
+    _sh.copytree(config.DATA_DIR, data)
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "TENANTS_DIR", data / "tenants")
+    monkeypatch.setattr(config, "STATE_DIR", tmp_path / "state")
+    store = TenantStore("meridian")
+    doc = store.doc("c02-ntra-govcloud", "status_report_2025-06.md")
+    cited = next(l for l in doc.text.splitlines() if "99.95%" in l)
+    claim = {"id": "c02-ntra-govcloud:5", "contract_id": "c02-ntra-govcloud", "text": "Availability was 99.95% in June 2025. ",
+             "citations": [{"doc_id": doc.doc_id, "kind": "status_report", "cited_text": cited}], "structure": False,
+             "flags": [], "numbers": [{"raw": "99.95%", "value": 99.95, "supported": True, "confirmed": None}],
+             "status": "open", "removed": False}
+    p1 = {"id": "p1", "tenant_id": "meridian", "rfp_id": "A", "requirements": {"solicitation_number": "RFP-A"},
+          "drafts": {"c02-ntra-govcloud": {"contract_id": "c02-ntra-govcloud", "claims": [claim], "contract_flags": []}},
+          "draft_order": ["c02-ntra-govcloud"], "review_log": [], "activity": []}
+    review.confirm_statement(p1, claim["id"], 5000, "Dana")
+    # Volume 2, same statement and unchanged source: carried, labeled with who and which RFP.
+    d2 = {"contract_id": "c02-ntra-govcloud", "claims": [copy.deepcopy(claim)], "contract_flags": []}
+    d2["claims"][0]["numbers"][0]["confirmed"] = None
+    p2 = {"id": "p2", "tenant_id": "meridian", "rfp_id": "B", "requirements": {}, "drafts": {"c02-ntra-govcloud": d2},
+          "draft_order": ["c02-ntra-govcloud"], "review_log": [], "activity": []}
+    memory.apply(store, p2, d2)
+    n = d2["claims"][0]["numbers"][0]
+    assert n["confirmed"] and n["confirmed"]["carried"] and n["confirmed"]["rfp"] == "RFP-A" and n["confirmed"]["by"] == "Dana"
+    # The reviewer can send it back for a fresh check.
+    review.recheck_carried(p2, claim["id"], "Dana")
+    assert d2["claims"][0]["numbers"][0]["confirmed"] is None
+    # Re-confirm, then change the source document: the next volume must check it fresh.
+    review.confirm_statement(p2, claim["id"], 5000, "Dana")
+    (data / "tenants/meridian/contracts/c02-ntra-govcloud/status_report_2025-06.md").write_text(doc.text + "\nCorrection appended.\n")
+    d3 = {"contract_id": "c02-ntra-govcloud", "claims": [copy.deepcopy(claim)], "contract_flags": []}
+    d3["claims"][0]["numbers"][0]["confirmed"] = None
+    d3["claims"][0].pop("carried", None)
+    memory.apply(TenantStore("meridian"), p2, d3)
+    assert d3["claims"][0]["numbers"][0]["confirmed"] is None, "a changed source must never carry a confirmation"
+    # Another company never sees Meridian's memory.
+    assert memory.summary("northwind")["figures"] == 0
+
+
+def test_review_memory_is_bound_to_wording_tenant_and_age(tmp_path, monkeypatch):
+    """A carried confirmation must mean the same thing: same wording around the figure, a passage that
+    contains it, same company. Attested text is never remembered as a figure; contacts expire."""
+    import copy
+    import shutil as _sh
+    import time as _t
+    from fps import config, memory, review
+    from fps.store import TenantStore
+    data = tmp_path / "data"
+    _sh.copytree(config.DATA_DIR, data)
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "TENANTS_DIR", data / "tenants")
+    monkeypatch.setattr(config, "STATE_DIR", tmp_path / "state")
+    cid = "c01-fba-helpdesk-mod"
+    store = TenantStore("meridian")
+    cp = store.doc(cid, "cpars_2025.md")
+
+    def claim(i, text, nums, cited=cp.text, doc=cp, kind="cpars"):
+        return {"id": f"{cid}:{i}", "contract_id": cid, "text": text, "structure": False, "flags": [], "status": "open",
+                "removed": False, "citations": [{"doc_id": doc.doc_id, "kind": kind, "cited_text": cited}],
+                "numbers": [{"raw": r, "value": v, "supported": True, "confirmed": None, **({"kind": "rating"} if v is None else {})}
+                            for r, v in nums]}
+
+    def proj(pid, sol, claims, tenant="meridian", flags=()):
+        return {"id": pid, "tenant_id": tenant, "rfp_id": pid, "requirements": {"solicitation_number": sol},
+                "drafts": {cid: {"contract_id": cid, "claims": claims, "contract_flags": list(flags)}},
+                "draft_order": [cid], "review_log": [], "activity": []}
+
+    ratings = [("Exceptional", None), ("Very Good", None)]
+    v1 = [claim(1, "Current ratings: Quality: Exceptional; Schedule: Very Good; Cost Control: Very Good. ", ratings),
+          claim(2, "First-contact resolution averaged 79 percent against a requirement of 72 percent. ", [("79 percent", 79.0)])]
+    issue = {"id": f"{cid}:issue0", "type": "missing_cpars", "severity": "blocking", "text": "No CPARS for option year 2."}
+    p1 = proj("p1", "RFP-A", v1, flags=[copy.deepcopy(issue)])
+    for c in v1:
+        review.confirm_statement(p1, c["id"], 5000, "Dana")
+    review.resolve_contract_flag(p1, issue["id"], "acknowledge", "Dana", "Called the COR; CPARS is due in March.")
+
+    same = claim(1, "Current ratings: Quality: Exceptional; Schedule: Very Good; Cost Control: Very Good. ", ratings)
+    swapped = claim(2, "Current ratings: Quality: Very Good; Schedule: Exceptional; Cost Control: Very Good. ", ratings)
+    other_metric = claim(3, "Overall SLA attainment averaged 79 percent against a requirement of 72 percent. ", [("79 percent", 79.0)])
+    elsewhere = claim(4, "First-contact resolution averaged 79 percent against a requirement of 72 percent. ", [("79 percent", 79.0)],
+                      cited="The assessing official recommends the contractor.")  # passage doesn't contain the figure
+    flagged = claim(5, "First-contact resolution averaged 79 percent against a requirement of 72 percent. ", [("79 percent", 79.0)])
+    flagged["flags"] = [{"type": "left_out_context", "severity": "blocking", "text": "x"}]
+    p2 = proj("p2", "RFP-B", [same, swapped, other_metric, elsewhere, flagged], flags=[copy.deepcopy(issue)])
+    counts = memory.apply(store, p2, p2["drafts"][cid])
+    assert same.get("carried") and same["carried"]["rfp"] == "RFP-A" and all(n["confirmed"]["carried"] for n in same["numbers"])
+    for c in (swapped, other_metric, elsewhere, flagged):
+        assert not c.get("carried") and not any(n["confirmed"] for n in c["numbers"]), c["text"]
+    assert counts["checks"] == 1 and counts["issues"] == 1 and p2["drafts"][cid]["contract_flags"][0]["resolved"]["carried"]
+    assert len(review.gate(p2)["numbers_pending"]) == 2 + 1 + 1 + 1  # everything else is still in the queue
+
+    # Editing a carried statement drops the carried confirmation: the new wording is checked fresh.
+    try:
+        review.edit_claim(p2, same["id"], "Current ratings: Quality: Exceptional; Schedule: Very Good.", "", "Dana")
+    except review.ReviewError:
+        pass
+    assert not same.get("carried") and not any(n["confirmed"] for n in same["numbers"])
+
+    # A record-issue decision carries only while the contract's files are unchanged.
+    (data / f"tenants/meridian/contracts/{cid}/cpars_2025.md").write_text(cp.text + "\nAddendum.\n")
+    p3 = proj("p3", "RFP-C", [], flags=[copy.deepcopy(issue)])
+    assert memory.apply(TenantStore("meridian"), p3, p3["drafts"][cid])["issues"] == 0
+
+    # Another company gets nothing, even for an identical statement and contract id.
+    monkeypatch.setattr(memory, "doc_fingerprint", lambda s, d: "same")
+    px = proj("px", "RFP-X", [claim(1, v1[1]["text"], [("79 percent", 79.0)])], tenant="northwind")
+    assert memory.apply(TenantStore("northwind"), px, px["drafts"][cid])["checks"] == 0
+    monkeypatch.undo()
+    monkeypatch.setattr(config, "DATA_DIR", data)
+    monkeypatch.setattr(config, "TENANTS_DIR", data / "tenants")
+    monkeypatch.setattr(config, "STATE_DIR", tmp_path / "state")
+
+    # A reviewer-typed contact is remembered as a contact, never as a source-backed figure, and expires.
+    before = memory.summary("meridian")["figures"]
+    pc = proj("pc", "RFP-A", [claim(1, "Plain statement. ", [])])
+    pc["requirements"]["required_fields"] = ["name, title, email, phone"]
+    review.set_contact(pc, cid, "Jo Park, COR, jo.park@agency.example.gov, 202-555-0147", "Confirmed by phone today.", "Dana")
+    assert memory.summary("meridian") == {"figures": before, "contacts": 1, "issues": 1}
+    pd = proj("pd", "RFP-D", [claim(1, "Plain statement. ", [])])
+    pd["requirements"]["required_fields"] = ["name, title, email, phone"]
+    assert memory.apply(TenantStore("meridian"), pd, pd["drafts"][cid])["contacts"] == 1
+    assert any((c.get("attested") or {}).get("carried") for c in pd["drafts"][cid]["claims"])
+    mem = memory._load("meridian")
+    mem["contacts"][cid]["at"] = _t.time() - 91 * 86400
+    memory._save("meridian", mem)
+    pe = proj("pe", "RFP-E", [claim(1, "Plain statement. ", [])])
+    pe["requirements"]["required_fields"] = ["name, title, email, phone"]
+    assert memory.apply(TenantStore("meridian"), pe, pe["drafts"][cid])["contacts"] == 0
+    assert review.gate(pe)["required_open"], "an expired contact must be asked for again"
+
+    # A remembered contact with no email can't satisfy an RFP that requires one (and must not break drafting).
+    mem["contacts"][cid] = {"contact": "Jo Park, COR, 202-555-0147", "note": "by phone", "by": "Dana", "at": _t.time(), "rfp": "H"}
+    memory._save("meridian", mem)
+    pf = proj("pf", "RFP-F", [claim(1, "Plain statement. ", [])])
+    pf["requirements"]["required_fields"] = ["name, title, email, phone"]
+    assert memory.apply(TenantStore("meridian"), pf, pf["drafts"][cid])["contacts"] == 0 and review.gate(pf)["required_open"]
+
+
+def test_times_of_day_are_not_key_numbers():
+    from fps.grounding import key_numbers
+    assert key_numbers("Tier 1 support, 6:00 AM to 10:00 PM Eastern on business days.") == []
+    assert [n["raw"] for n in key_numbers("Total: 30 users at 14 sites, 99.95% up")] == ["30", "14", "99.95%"]
+
+
+def test_placeholder_does_not_swallow_the_next_field_label():
+    from fps.drafting import _is_structure, _split_uncited
+    head, label = _split_uncited(" [NEEDS INPUT: agency street address] **Contract type:** ")
+    assert head.strip() == "[NEEDS INPUT: agency street address]" and _is_structure(label) and "Contract type" in label
+    assert _split_uncited("Prime **Total value:** ") == ["Prime **Total value:** "]

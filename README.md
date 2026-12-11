@@ -98,9 +98,11 @@ Recency and size eligibility are decided by code, not the model. The match scree
 - **Final version:** 94% of statements cite a source, and 100% of key numbers and CPARS ratings appear in the passage they cite.
 - **Review workload:** about 13 items per reference.
 - **Measured cost:** **$0.36–$0.38 per RFP**, against the deck's ~$0.60 estimate. The library check is $0.07 per contract, run once.
+- **It gets faster with use.** Human confirmations are remembered per company and reused only when the figure and its source file are unchanged. On a second volume for a **real U.S. House RFP** (H-TAP, OAM25035S), review drops from 14 to 10 items (29% fewer); for the contract reviewed in both volumes, 4 of its 12 statement checks carry over, and only where a person confirmed the same figure in the same wording from the same unchanged file. Every carried item shows who confirmed it and for which RFP, and can be sent back for a fresh check.
+- **Works on real government language:** `data/rfps/HOUSE-OAM25035S.md` is a verbatim excerpt of a public House solicitation. The agent read its rules correctly (3 references, 3-year recency, no size threshold, eight required fields) and derived scope areas from its statement of work, with every quote verified.
 - **Two synthesized user tests** (proposal manager, program manager) led to 19 changes. See [docs/user-testing/SUMMARY.md](docs/user-testing/SUMMARY.md).
 - **Process book material:** results, iterations, consequence scanning and a reflection on AI use are in [docs/PROCESS_BOOK_NOTES.md](docs/PROCESS_BOOK_NOTES.md).
-- **Demo video:** `docs/demo/demo.mp4` (captioned). Re-record it with `python scripts/record_demo.py` while the app is running.
+- **Demo videos:** `docs/demo/demo-80s.mp4` (about 75 seconds, captioned: the real House RFP as the second volume, with carried-over review) and `docs/demo/demo.mp4` (full walkthrough). Re-record them with `python scripts/record_demo_short.py` or `python scripts/record_demo.py` while the app is running.
 
 ## Evaluation
 
@@ -140,11 +142,12 @@ fps/                 Python backend
   drafting.py        cited drafting (citations API) + claim checks
   grounding.py       quote and number verification (no model involved)
   review.py          the review gate: confirmations, flag decisions, export lock
+  memory.py          review memory: reuses human confirmations when the figure and source are unchanged
   export.py          Word / Markdown / source log
   app.py             FastAPI routes
   fake_llm.py        offline stub for UI work (not a model)
 web/                 single-page UI (no build step)
-data/                synthetic companies, RFP, and TRAPS.md answer key
+data/                synthetic companies, our RFP, a real House RFP excerpt, and TRAPS.md answer key
 scripts/             check_api.py, evaluate.py, record_demo.py
 tests/               offline plumbing tests
 docs/                ARCHITECTURE.md, RESEARCH.md, DEMO_SCRIPT.md, USER_TESTING.md, PROCESS_BOOK_NOTES.md,
