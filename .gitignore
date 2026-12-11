@@ -1,0 +1,11 @@
+.env
+.state/
+.state-eval/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
+
+# .cache/llm is committed on purpose: it replays the agent's recorded outputs so the demo runs without an API key.
